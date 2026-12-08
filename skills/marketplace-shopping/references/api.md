@@ -1,53 +1,66 @@
-# Unified API
+# Marketplace MCP API
 
-## Calling
+Two independent stdio servers, `ozon` and `aliexpress`, share one implementation.
+Discover their tools by server name. Every online operation is fixed to its server's
+provider; refs, cart rows, order snapshots and login handoffs cannot cross sites.
 
-```sh
-python3 scripts/shop.py call --request /absolute/private/request.json --output /absolute/private/result.json
-python3 ../marketplace-orders/scripts/orders.py call --request /absolute/private/request.json --output /absolute/private/result.json
-```
+## Tools and input
 
-Every request is `{ "method": "METHOD", "params": {...} }`. `capabilities` lists the callable methods and required fields. Search limits are 1–100, image limits 1–32, variant traversal 0–24, orders 1–100 and list pages 1–20. Shopping and orders entrypoints expose their respective methods. Provider selection is optional and defaults to both.
+| Tool | Main arguments | Notes |
+|---|---|---|
+| `capabilities` | none | Provider's supported operations and coverage |
+| `search` | `query` or `queries`, `limit` | Up to 8 queries; limit 1–100 |
+| `product` | `ref`, `variant_limit`, `quantity`, `city` | Variants 0–24; quantity counts sale packs |
+| `quote` | `ref`, `city`, `quantity` | Observed price/delivery, no checkout selection |
+| `images` | `ref`, `limit` | 1–32; returns evidence plus private artifact IDs |
+| `image` | `artifact_id` | Returns native MCP image content; no arbitrary paths |
+| `review_product` | `product`, `observations` | Inline observed product and evidenced technical judgment |
+| `compare_offers` | `products`, `quantity`, `unit`, `budget`, `deadline`, `policy` | Shared offline calculation; reviewed offers may come from both sites |
+| `cart_list` | none | This site's cart and completeness |
+| `cart_apply` | `items`, `operation_id`, `mode` | 1–20 rows; ensure or set |
+| `cart_set` | `ref`, `quantity`, `max_unit_price`, `operation_id`, optional expected fields | Absolute sale-pack quantity; zero removes |
+| `cart_remove` | `ref`, `operation_id`, `expected_quantity` | Exact variant only |
+| `orders_list` | `active_only`, `max_orders`, `max_pages` | Orders 1–100, pages 1–20 |
+| `orders_get` | `ref` | Fullness remains explicit |
+| `orders_schedule` | optional `snapshot`, `days`, `date`, `warn_days`, bounds | Without snapshot refreshes this site; dates in Europe/Moscow |
+| `orders_enrich` | `snapshot`, `max_products`, `include_images` | 1–30 products; preserves original snapshot date |
+| `orders_ack` | `fingerprints` | Acknowledge only after successful notification delivery |
+| `pickup_code` | `ref` | Ozon only; actual daily numeric receipt image |
+| `parse_measurements` | `attributes`, optional `source_url` | Offline product/package parsing |
+| Account tools | See [account API](../../marketplace-accounts/references/api.md) | Each server owns its provider and handoffs |
 
-Every response is `{schema_version:2, method, ok, status, observed_at, data}`. `ok=true` means useful data exists and includes partial responses; inspect `status`, `complete`, `warnings`, `sources` and `requires_cart_read`. Source errors are retained alongside successful provider results. Credentials/receipt values are excluded. JSON and receipt PNG outputs have mode 0600.
+Ordinary tool inputs use inline JSON, not filesystem paths. Money caps/budgets are
+decimal strings such as `"1000.50"`. For cart plans each item contains `ref`,
+`quantity`, `max_unit_price`, optional `expected_quantity` and `expected_options`.
+Images, temporary documents, journals and alert state are managed by the server.
 
-Examples below are separate requests:
+All JSON tool results use `{schema_version:2, method, ok, status, observed_at, data}`.
+The same object appears in MCP structuredContent and text content. `ok=true` includes
+useful partial data; check `status`, `complete`, `warnings`, `sources` and
+`requires_cart_read`. Failed operations set MCP `isError`; missing facts remain null.
+`image` returns native image content. Credentials and numeric receipt values never
+appear in ordinary JSON. Private artifact paths are local to the MCP machine.
 
-```json
-{"method":"search","params":{"queries":["HSS step drill 4 20 mm","сверло ступенчатое HSS 4 20 мм"],"limit":12}}
-{"method":"product","params":{"ref":"REF_FROM_SEARCH","variant_limit":4}}
-{"method":"images","params":{"ref":"EXACT_VARIANT_REF","path":"/absolute/private/images","limit":12}}
-{"method":"quote","params":{"ref":"EXACT_VARIANT_REF","quantity":2,"city":"Смоленск"}}
-{"method":"review","params":{"input":"/absolute/private/product.json","observations":"/absolute/private/review.json"}}
-{"method":"compare","params":{"input":"/absolute/private/offers.json","quantity":8,"unit":"pcs","budget":5000,"deadline":"2026-11-01"}}
-{"method":"cart.list","params":{}}
-{"method":"cart.apply","params":{"operation_id":"STABLE_TASK_ID","items":[{"ref":"EXACT_VARIANT_REF","quantity":2,"max_unit_price":1000,"expected_options":{"Voltage":["24 V"]}}]}}
-{"method":"cart.remove","params":{"ref":"EXACT_VARIANT_REF","operation_id":"STABLE_REMOVE_ID","expected_quantity":2}}
-{"method":"orders.list","params":{"active_only":true,"max_orders":30,"max_pages":5}}
-{"method":"orders.get","params":{"ref":"ORDER_REF_FROM_LIST"}}
-{"method":"orders.schedule","params":{"days":7,"state":"/absolute/private/alerts.json"}}
-{"method":"orders.schedule","params":{"input":"/absolute/private/orders.json","days":1}}
-{"method":"orders.enrich","params":{"input":"/absolute/private/orders.json","max_products":10,"images_dir":"/absolute/private/measurement-images"}}
-{"method":"orders.code","params":{"ref":"ORDER_REF_FROM_LIST","path":"/absolute/private/receipt.png"}}
-{"method":"orders.ack","params":{"state":"/absolute/private/alerts.json","fingerprints":["FINGERPRINT_OF_SUCCESSFULLY_DELIVERED_ALERT"]}}
-```
+## Product model
 
-## Product
-
-Both implementations return the same fields:
-
-- Identity: `ref`, `provider`, `product_id`, `variant_id`, `url`, `title`, `observed_at`, `stage`, `variant_verified`.
-- Money: `price.unit`, `currency`, `reference`, `conditional`. Decimal strings; unknown is null. Unit price means one sale pack, not one physical part.
-- Delivery: `earliest`, `latest` (ISO dates), `cost`, `currency`, `destination`, `quantity` (sale packs), `method`, `verified`, `source_text`, `status`. Unknown cost is not zero; search labels are preliminary. Quotes are not checkout selections.
-- Seller: name/id/url and `rating:{value,scale,count}`. `product_rating` is separate. Preserve percentages when scale is 100.
-- Variant: `options` is always a mapping to arrays of displayed values. `variants[]` contains selectable refs and options; `variant_products[]` contains actually inspected alternatives; `variants_complete` concerns the bounded details traversal.
-- Evidence: `specifications`, `description`, `images`, `evidence`, optional `image_evidence`, `review`, `warnings`, `available`, `stock`.
-
-A ref is opaque to the caller. The factory supports current refs and site product URLs, preserving the AliExpress sku_id. Use returned variant refs for exact selection; a product ref without a variant cannot be written to the cart.
+- Identity: ref, provider, product_id, variant_id, url, title, observed_at, stage,
+  variant_verified. Refs are opaque; use the exact returned variant ref.
+- Money: price.unit/currency/reference/conditional. Unit price counts one sale pack,
+  not one physical part. Unknown values are null.
+- Delivery: earliest/latest ISO dates, cost/currency, destination, sale-pack quantity,
+  method, verified, source_text and status. Unknown delivery cost is not zero.
+- Seller: name/id/url and rating `{value,scale,count}`. Product rating is separate.
+  Preserve percentage ratings with scale 100.
+- Options map labels to arrays of displayed values. `variants` lists selectable refs;
+  `variant_products` contains actually read alternatives; variants_complete concerns
+  only the bounded traversal.
+- Evidence: specifications, description, images, evidence, optional image_evidence,
+  review, warnings, availability and stock.
 
 ## Review and comparison
 
-An observations file contains only the technical judgment; it cannot replace observed price/SKU/delivery:
+Pass the `data.product` object from product/quote to `review_product`. The
+`observations` object describes technical judgment, never replacement price/SKU:
 
 ```json
 {
@@ -58,33 +71,65 @@ An observations file contains only the technical judgment; it cannot replace obs
   "unit":"pcs",
   "package_contents":["5 matching parts"],
   "facts":{"thread":"M6 x 1.0","material":"steel"},
-  "evidence":[{"source":"OBSERVED_URL_OR_TILE_PATH","text":"Actual displayed marking supporting the selected variant","reviewed":true}],
+  "evidence":[{"source":"OBSERVED_URL_OR_ARTIFACT_ID","text":"Actual displayed marking for this variant","reviewed":true}],
   "unresolved":[]
 }
 ```
 
-Add an evidence ID where available. `complete=true` follows actual inspection of required facts and kit contents. A seller image supports a seller claim, not an independent measurement. An outlier can be explained with `price_explained=true` and the supporting evidence.
+Include an evidence ID where available. complete=true requires inspection of the
+required facts and kit contents. A seller image supports a seller claim rather
+than an independent measurement. Explained price outliers use price_explained=true
+with evidence. The returned reviewed product can go directly into compare_offers.
 
-The compare input is `{"products":[REVIEWED_PRODUCT,...]}`. It calculates packs with ceil(requested quantity / pack_size), goods cost and total only when shipping quantity/currency/cost match. Required unknown facts, stale observations, insufficient stock, budget/deadline violations and unexplained current-price outliers cannot win. Seller rating thresholds apply only when set by policy; unknown ratings are flagged.
+Comparison computes ceil(required quantity / pack_size) and totals only when
+shipping quantity/currency/cost match. Missing required facts, stale observations,
+stock shortages, budget/deadline violations and unexplained current-price outliers
+cannot win. Policy keys: fast_delivery_premium=0.20, high_price_factor=10,
+max_age_hours=12, optional min_seller_rating_5. Median outlier detection needs at
+least three independent sellers and compares physical-unit prices of compatible
+variants. Conditional/reference prices never replace ordinary current prices.
 
-Policy keys: `fast_delivery_premium` (0.20), `high_price_factor` (10), `max_age_hours` (12), optional `min_seller_rating_5`. Median outlier detection requires at least three independent sellers and uses physical-unit prices of compatible variants. Reference/conditional prices never replace the ordinary current price.
+Results include recommended, decision, cheapest_verified, fastest_verified,
+balanced_verified, offers and comparison_complete. best_verified selects the
+earliest upper delivery date within the premium above the cheapest verified total.
+Incomplete comparison produces offer_choices. Re-quote if computed pack count
+differs from the quote's quantity.
 
-Results include `recommended`, `decision`, `cheapest_verified`, `fastest_verified`, `balanced_verified`, `offers` and `comparison_complete`. `best_verified` chooses the earliest upper delivery date within the configured premium of the cheapest verified total. Missing comparison coverage produces `offer_choices`, not a proven winner. Re-quote the computed purchase quantity if the original quote was for another count.
+## Cart writes
 
-## Carts
+Mutations require a stable operation_id. The durable journal binds it to the exact
+plan and reconciles interrupted writes. Each server namespaces the ID by provider.
+cart_apply defaults to ensure, preserving larger counts; set applies exact counts.
+Duplicate refs are rejected. Price/options and other cart rows are checked.
 
-Both providers return `items` with ref/provider, quantity, price.unit, line_total, selected, availability and displayed variant text, plus completeness and cart links. Callers use refs, not platform row IDs.
+After an uncertain write, refresh cart_list before further writes. The two servers
+are independent and cross-site plans are not atomic. Checkout/payment and automatic
+rollback are not exposed.
 
-`cart.set` changes an absolute quantity, including zero. `cart.remove` is the same verified deletion without a price-cap parameter. `cart.apply` defaults to `mode="ensure"` and preserves an existing larger count; `mode="set"` applies exact quantities. Duplicate refs are rejected: aggregate the chosen pack quantities before making a plan. Price caps use ordinary RUB purchase-unit prices; options are compared with the reviewed values. Other rows and selection flags are checked.
+## Orders and artifacts
 
-Mutation calls require a stable `operation_id`. A private persistent journal binds it to the exact plan and records pending/completed steps. Reusing it with a different plan fails. An interrupted/uncertain result may already have changed the cart: read it before further writes. The multi-provider plan is not atomic; no checkout/payment or automatic rollback is performed.
+Each provider's result contains nested orders and flattened items. Flat rows keep
+provider/order/shipment identity, status, expected dates, address, pickup deadline,
+contents, completeness and missing fields. Unresolved orders remain rows. With both
+sites combine their item lists for presentation while preserving source statuses.
 
-## Orders
+orders_schedule can consume the whole provider result or its data object inline;
+orders_enrich accepts the same snapshot. They reject mixed-provider snapshots.
+Server-owned acknowledgement files suppress delivered alerts. Never acknowledge
+merely because a list was built. Receipt images include validity metadata and need
+refreshing just before forwarding. AliExpress shipment/detail coverage remains
+partial and its receipt export is unavailable.
 
-`orders.list` returns normalized nested `orders` and one combined flat `items` list. Each flat row has ref, row_ref, provider, order_id, order_url, observed_at, shipment_id, status/status_text, delivery_text/method, address, expected, pickup_until, pickup_until_inclusive, items, complete and missing. Namespace IDs include the provider. An unresolved order remains a row with null shipment/address fields.
+Images returns `data.artifacts` entries with artifact_id, local path and MIME type.
+Call the same server's image tool with the chosen ID. IDs survive server restart;
+foreign IDs and arbitrary file paths are rejected. Product images and receipt
+artifacts stay in private per-provider storage.
 
-Status values: processing, in_transit, out_for_delivery, ready_for_pickup, delivered, cancelled, returned, awaiting_payment, unknown. One order can span several statuses/deadlines. `active_only=false` combines active and historical orders within max_orders/max_pages; coverage bounds remain explicit.
+## Maintenance
 
-Schedules return ready_for_pickup, expected, by_day, undated, unresolved_orders, pickup_addresses, alerts/pending_alerts, completeness and per-provider sources. Europe/Moscow is the current date timezone. Historical snapshots do not become fresh when enriched. Receipt values are excluded; orders.code returns a private image path and validity metadata.
-
-Measurements have kg/cm values, product/package scope, source text/URL, confidence, completeness and review evidence. No invented parcel dimensions or unknown zero weights. `orders.enrich` reads at most max_products unique listings, and retains unresolved/limit cases in its review queue.
+The shared runtime belongs to the independently installable marketplace-mcp
+package, under mcp/src/marketplace_mcp in the repository. Neither MCP imports a
+skill directory. Skills contain workflow instructions and tool dependencies.
+The JSON CLI remains available as marketplace-cli for compatibility and adapter
+repair. MCP operations use isolated workers with bounded timeouts and cancellation
+cleanup. Cart timeouts require a fresh cart read.

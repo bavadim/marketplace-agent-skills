@@ -2,3 +2,11 @@ interface:
   display_name: "Marketplace shopping"
   short_description: "Compare tools and parts across Ozon and AliExpress"
   default_prompt: "Use $marketplace-shopping to find the right part and compare its total price and delivery across both marketplaces."
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "ozon"
+      description: "Ozon products, cart, orders and account access"
+    - type: "mcp"
+      value: "aliexpress"
+      description: "AliExpress products, cart, orders and account access"

@@ -10,12 +10,12 @@ from repository import ROOT
 
 
 def main():
-    engine = ROOT / "skills/marketplace-shopping/assets/marketplace"
+    engine = ROOT / "mcp/src/marketplace_mcp/_runtime"
     suites = [
         ("repository", ROOT / "scripts/tests", ROOT / "scripts"),
-        ("shopping", ROOT / "skills/marketplace-shopping/tests", engine),
-        ("orders", ROOT / "skills/marketplace-orders/tests", engine),
-        ("accounts", ROOT / "skills/marketplace-accounts/tests", engine),
+        ("shopping", ROOT / "mcp/tests/shopping", engine),
+        ("orders", ROOT / "mcp/tests/orders", engine),
+        ("accounts", ROOT / "mcp/tests/accounts", engine),
         ("wardrobe", ROOT / "skills/wardrobe-stylist/tests", ROOT / "skills/wardrobe-stylist/scripts"),
         ("aliexpress", engine / "vendors/aliexpress/tests", engine / "vendors/aliexpress/scripts"),
         ("ozon", engine / "vendors/ozon/tests", engine / "vendors/ozon/scripts"),

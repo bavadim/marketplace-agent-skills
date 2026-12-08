@@ -6,13 +6,13 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 ROOT_FILES = (".gitignore", "README.md", "LICENSE", "requirements.txt")
-# These two entrypoints import the shared engine from their sibling skill.
+# Accounts/orders reuse shopping's API/access documentation, not its runtime.
 REQUIRED_COMPANIONS = {
     "marketplace-accounts": ("marketplace-shopping",),
     "marketplace-orders": ("marketplace-shopping",),
 }
-TEXT_SUFFIXES = {".py", ".sh", ".js", ".cjs", ".md", ".yaml", ".yml", ".json", ".txt", ".html", ".css"}
-CACHE_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
+TEXT_SUFFIXES = {".py", ".sh", ".js", ".cjs", ".md", ".yaml", ".yml", ".json", ".txt", ".html", ".css", ".toml"}
+CACHE_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", "build", "dist"}
 PRIVATE_DIRS = {".git", ".secrets", ".runtime", ".state", ".venv", ".codex", ".agents", ".aws", ".ssh", ".gnupg",
                 "node_modules", "browser-profile", "browser-profiles", "chromium-profile", "chromium-profiles", "profiles", "sessions", "runs"}
 PRIVATE_NAMES = {"session.json", "session-state.json", "cookies.sqlite", "Cookies", "Local State", "Login Data", "Web Data",
@@ -95,7 +95,7 @@ def publication_files(root=ROOT, skills=None):
         if path.is_symlink():
             raise RepoError(f"Symlinks are not distributable: {path.relative_to(root)}")
         if path.is_dir():
-            if path.name in CACHE_DIRS:
+            if path.name in CACHE_DIRS or path.name.endswith('.egg-info'):
                 return
             if path.name.startswith(".") and path.name != ".github":
                 raise RepoError(f"Unsupported hidden directory in source: {path.relative_to(root)}")
@@ -110,7 +110,7 @@ def publication_files(root=ROOT, skills=None):
         else:
             raise RepoError(f"Unsupported source entry: {path.relative_to(root)}")
 
-    for name in ("scripts", ".github"):
+    for name in ("scripts", ".github", "mcp"):
         directory = root / name
         if not directory.is_dir():
             raise RepoError(f"Missing repository directory: {name}")
@@ -130,6 +130,6 @@ def sha256(path):
 def check_output_location(destination, root=ROOT):
     root, destination = Path(root).resolve(), Path(destination).resolve()
     if destination == root or any(destination.is_relative_to(root / name)
-                                  for name in ("skills", "scripts", ".github")):
+                                  for name in ("skills", "scripts", ".github", "mcp")):
         raise RepoError("Output must be outside the repository source directories")
     return destination

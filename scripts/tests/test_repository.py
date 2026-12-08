@@ -28,7 +28,7 @@ def fixture(directory):
         (root / name).write_text("", encoding="utf-8")
     license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")
     (root / "LICENSE").write_text(license_text, encoding="utf-8")
-    for name in ("scripts", ".github/workflows"):
+    for name in ("scripts", ".github/workflows", "mcp"):
         (root / name).mkdir(parents=True)
         (root / name / "example.md").write_text("Synthetic documentation", encoding="utf-8")
     for name in (SHOPPING, ORDERS, CAPTCHA):
@@ -197,30 +197,24 @@ class RepositoryTests(unittest.TestCase):
                 self.assertIn(expected, errors)
             self.assertNotIn(secret, errors)
 
-    def test_standalone_browser_setup_uses_shared_pins_without_requirement_file(self):
-        source = ROOT / "skills/marketplace-shopping/assets/marketplace/vendors/ozon/scripts/setup_browser.py"
-        manifest = {line.strip() for line in (ROOT / "requirements.txt").read_text().splitlines()
-                    if line.strip() and not line.startswith("#") and not line.lower().startswith("pyyaml==")}
+    def test_skill_installation_does_not_bundle_mcp(self):
         with tempfile.TemporaryDirectory() as tmp:
-            copied = Path(tmp) / "setup_browser.py"
-            shutil.copy2(source, copied)
-            spec = importlib.util.spec_from_file_location("standalone_setup", copied)
-            setup = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(setup)
-            python = Path(tmp) / "venv/bin/python"
-            result = subprocess.CompletedProcess([], 0, stdout="", stderr="")
-            with (patch.object(setup, "runtime_python", return_value=python),
-                  patch.object(setup.os, "umask"), patch.object(setup.venv, "EnvBuilder") as builder,
-                  patch.object(setup.shutil, "which", return_value="/synthetic/chromium"),
-                  patch.object(setup.subprocess, "run", return_value=result) as run,
-                  patch("sys.stdout", new_callable=io.StringIO) as output):
-                self.assertEqual(setup.main(), 0)
-                builder.return_value.create.assert_called_once_with(python.parent.parent)
-                run.assert_called_once()
-                command = run.call_args.args[0]
-                self.assertEqual(command[:5], [str(python), "-m", "pip", "install", "--disable-pip-version-check"])
-                self.assertEqual(set(command[5:]), manifest)
-                self.assertEqual(json.loads(output.getvalue())["status"], "ready")
+            root = fixture(tmp)
+            (root / "mcp/server.py").write_text("# Independent MCP payload")
+            destination = Path(tmp) / "installed"
+            install(root, destination, [ORDERS])
+            self.assertFalse((destination / "mcp").exists())
+            self.assertFalse(any(path.name == "server.py" for path in destination.rglob("*")))
+
+    def test_mcp_source_is_validated_but_build_artifacts_are_excluded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = fixture(tmp)
+            (root / "mcp/pyproject.toml").write_text('[project]\nname = "synthetic"\n')
+            (root / "mcp/build").mkdir()
+            (root / "mcp/build/wheel.whl").write_bytes(b"not-source")
+            files = publication_files(root)
+            self.assertIn(root / "mcp/pyproject.toml", files)
+            self.assertFalse(any("build" in p.parts for p in files))
 
 
 if __name__ == "__main__":

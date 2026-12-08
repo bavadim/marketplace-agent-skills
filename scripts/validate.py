@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from urllib.parse import unquote, urlsplit
 
 from repository import ROOT, RepoError, discover_skills, publication_files
@@ -35,6 +36,9 @@ def validate(root=ROOT):
     license_text = (root / "LICENSE").read_text(encoding="utf-8")
     for entry in skills:
         directory = root / entry["path"]
+        if entry['name'] in ('marketplace-shopping', 'marketplace-accounts', 'marketplace-orders'):
+            if any(path.is_relative_to(directory) and path.suffix in ('.py', '.js', '.sh') for path in files):
+                issues.append(f"{entry['path']}: executable marketplace code belongs in mcp/")
         skill_md = directory / "SKILL.md"
         try:
             data = frontmatter(skill_md, yaml)
@@ -83,6 +87,8 @@ def validate(root=ROOT):
                 json.loads(text)
             elif path.suffix in (".yaml", ".yml"):
                 yaml.safe_load(text)
+            elif path.suffix == '.toml':
+                tomllib.loads(text)
             elif path.suffix in (".js", ".cjs"):
                 js_files.append(path)
             elif path.suffix == ".sh":

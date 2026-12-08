@@ -1,38 +1,78 @@
 ---
 name: marketplace-shopping
-description: Find and compare tools, manufacturing parts and other products across Ozon and AliExpress. Review exact variants and image specifications, compare price and delivery, offer the best verified choice or alternatives, and fill reviewed carts through one provider-neutral JSON API.
+description: Find and compare tools, manufacturing parts and other products across Ozon and AliExpress using their separate MCP servers. Review exact variants and image specifications, compare price and delivery, and fill authorized carts.
 ---
 
 # Marketplace shopping
 
 ## Interface
 
-Run `python3 scripts/shop.py capabilities` or `python3 scripts/shop.py call --request REQUEST.json --output RESULT.json` from this skill directory. Use absolute request/result paths outside the skill. Stdin is supported with `--request -`.
+Use the **`ozon` and `aliexpress` MCP servers**. Discover their tools by server name;
+both expose `search`, `product`, `images`, `image`, `quote`, `review_product`,
+`compare_offers`, `cart_list`, `cart_apply`, `cart_set`, `cart_remove` and account tools.
+Read `capabilities` for provider coverage. Pass returned `ref` values unchanged to
+their originating server. Neither server accepts the other's product/order refs.
 
-All normal reads use **both marketplaces**. Pass returned `ref` values unchanged; the provider factory routes them. Do not ask the user which marketplace is active. The implementations and browser/session mechanics are bundled in `assets/marketplace/`.
+For a general shopping request search **both marketplaces**, keeping each result's
+status and observation date. For a requested single site use only that server.
+Calls accept inline JSON; file paths and provider lists are not part of ordinary
+tool inputs. If a server is missing, restore its MCP connection using
+[access.md](references/access.md); do not silently substitute ad hoc browser code.
 
-For account setup/renewal, use `marketplace-accounts` when installed, or the same `session.validate` and `session.login.*` methods here. Give the user the local login link; both sites use owned headless Chromium. Reuse saved profiles and preserve the shopping task while waiting for login.
+Use `marketplace-accounts` for login/renewal. Each server reuses its own saved
+headless Chromium profile and returns its own private local login link.
 
 ## Workflow
 
-1. **Define the part.** Record purpose, quantity/unit, required fit and kit contents. For tools and production parts, check the relevant dimensions/tolerances, thread/pitch, mounting, material, voltage/current and connectors. Add budget, destination and deadline when given; do not invent requirements.
-2. **Search both.** Call `search` with `query` or a short `queries` array. Search prices are provisional. Keep useful candidates from either provider; read `sources` if coverage is partial.
-3. **Inspect exact variants.** Call `product` for shortlisted refs. Inspect `variants` and call the ref of the required variant, even if the default variant is unsuitable. Verify `variant_verified`, `options`, stock, specifications, kit contents, seller rating and product reviews. Optional `variant_limit` reads other linked variants. Do not equate a product rating with a seller rating.
-4. **Read image evidence when needed.** Call `images` for specifications or contents missing/ambiguous in text. View the returned tiles. Record the image/evidence ID and its actual claim; OCR is a reading aid. Check that evidence belongs to the selected variant.
-5. **Review and quote.** Call `review` with the saved product and observations. State compatibility, pack size, unit, kit contents, evidence and unresolved required facts. Call `quote` with the exact ref, city and **purchase-unit quantity**, calculated as ceil(required units / pack size). Preserve unknown delivery cost/date/address; verify the account destination. A quote does not select a checkout shipping method.
-6. **Compare.** Put reviewed products in one `products` array and call `compare` with quantity/unit and optional budget/deadline. It computes packs, cost and price outliers. Its balanced default prefers faster confirmed delivery within 20% of the cheapest confirmed total. Adjust policy only to reflect the user’s priorities. Refresh and re-review an altered SKU; do not copy another variant’s technical facts.
-7. **Present or fill the cart.** Present `best_verified` with its evidence, or 2–3 `offer_choices` explaining cost/time tradeoffs and missing data. For an authorized cart task, call `cart.apply` with the chosen exact refs and price caps, then verify its result and return every affected cart link. Stop before checkout/payment.
+1. **Define the part.** Record purpose, quantity/unit, required fit and kit contents.
+   For tools and production parts check dimensions/tolerances, thread/pitch,
+   mounting, material, voltage/current and connectors. Use the user's budget,
+   destination and deadline; do not invent requirements.
+2. **Search both.** Call each server's `search` with `query` or a short `queries`
+   array. Search prices are provisional; retain good candidates and source failures.
+3. **Inspect exact variants.** Call `product` for shortlisted refs. Inspect
+   `variants` and read the required variant's ref even if the default is unsuitable.
+   Verify `variant_verified`, options, stock, specifications, kit contents, seller
+   rating and product reviews. `variant_limit` bounds additional variant reads.
+4. **Read image evidence.** Call `images` when specifications/contents are missing
+   or ambiguous, then `image` for the returned artifact IDs. Record the evidence ID
+   and actual claim; OCR only aids reading. Check the image belongs to this variant.
+5. **Review and quote.** Call `review_product` with the observed `product` object
+   and an `observations` object containing the technical judgment and evidence.
+   Call `quote` with the exact ref, city and sale-pack quantity:
+   `ceil(required physical units / pack_size)`. Preserve unknown delivery facts
+   and verify the account destination. A quote does not select checkout shipping.
+6. **Compare.** Pass reviewed products from both sites inline to `compare_offers`
+   on either server. This shared offline calculation accounts for pack sizes,
+   shipping, freshness, budget, deadline and price outliers. The default prefers
+   faster confirmed delivery within 20% of the cheapest confirmed total. Change
+   policy only for the user's priorities. Refresh/re-review an altered SKU.
+7. **Present or fill the cart.** Present `best_verified` with its evidence, or
+   2–3 `offer_choices` explaining tradeoffs and gaps. For an authorized cart task,
+   partition chosen exact refs by provider and call each server's `cart_apply`
+   with price caps. Verify results and return every affected cart link. Stop
+   before checkout/payment.
 
 ## Cart semantics
 
-`cart.apply` defaults to `mode="ensure"`: preserve an existing larger quantity and add missing units. `cart.set` changes the absolute quantity; zero removes that exact variant; `cart.remove` is its deletion shortcut. Use an explicit stable `operation_id` and reuse it after interruption. The script checks price/options and preserves other rows; the plan is journaled and can be partial. A changed plan requires a new operation ID.
+`cart_apply` defaults to `mode="ensure"`: preserve a larger existing count and add
+missing units. `cart_set` sets an absolute quantity; zero removes the exact variant.
+`cart_remove` is its deletion shortcut. Use a stable `operation_id` for each plan
+and reuse it after interruption. A changed plan requires a new ID. Each server
+namespaces IDs, so the two sites can use the same caller ID independently.
 
-For `requires_cart_read`, refresh `cart.list` before another write. Do not delete unrelated items for rollback. Developing/testing the skill is not authorization to alter a real cart.
+For `requires_cart_read`, refresh that server's `cart_list` before another write.
+Other rows must remain intact. Calls across the two servers are not atomic;
+report partial success and reconcile the affected site. Do not remove unrelated
+items for rollback. Developing/testing is not authorization to alter a real cart.
 
-## Output
+## Output and references
 
-Show the exact part/kit, quantity, purchase-unit price, known total with delivery, delivery window, seller rating and reason for the choice. Conditional bank prices and crossed-out reference prices are separate fields. Do not call an offer the overall cheapest/fastest when required comparison data is missing. A current-price outlier requires an explanation; it does not invalidate all variants of its listing.
+Show the exact part/kit, sale-pack quantity/price, known total with delivery,
+delivery window, seller rating and reason. Separate bank-conditional and reference
+prices. Do not claim an overall cheapest/fastest offer with missing comparison
+data. Explain current-price outliers before recommending them.
 
-## References
-
-Read [api.md](references/api.md) for request/model examples, review evidence and comparison policy. Read [access.md](references/access.md) only for login, browser, network or CAPTCHA problems. Existing orders and delivery lists use the separate `marketplace-orders` skill with the same engine.
+Read [api.md](references/api.md) for tool contracts, review evidence and comparison
+policy. Read [access.md](references/access.md) for MCP setup, login, browser,
+network or CAPTCHA issues. Existing orders use `marketplace-orders`.

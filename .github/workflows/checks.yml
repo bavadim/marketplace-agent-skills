@@ -24,3 +24,7 @@ jobs:
         run: python scripts/validate.py
       - name: Run offline suites
         run: python scripts/check.py
+      - name: Build standalone MCP package
+        run: python -m build --no-isolation mcp
+      - name: Check installed wheel outside checkout
+        run: python scripts/check_package.py --wheel mcp/dist/marketplace_mcp-0.1.0-py3-none-any.whl

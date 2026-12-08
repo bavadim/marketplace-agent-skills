@@ -1,4 +1,12 @@
 interface:
   display_name: "Marketplace accounts"
-  short_description: "Connect marketplace accounts through a private login page"
+  short_description: "Connect marketplace accounts through separate MCP servers"
   default_prompt: "Use $marketplace-accounts to connect my marketplace accounts and verify their saved logins before continuing shopping or order tracking."
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "ozon"
+      description: "Ozon session and private login tools"
+    - type: "mcp"
+      value: "aliexpress"
+      description: "AliExpress session and private login tools"
