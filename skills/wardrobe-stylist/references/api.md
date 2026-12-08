@@ -77,7 +77,13 @@ Returns sourced `measurements`, `missing_measurements` with measuring methods, `
 
 `{"method":"marketplace.call","params":{"request":{"method":"search","params":{"query":"straight jeans L36","providers":["ozon"],"limit":12}}}}`
 
-Finds a sibling/default installed `marketplace-shopping` and delegates its native JSON API. `skill_path` can specify another installed root. Read its `SKILL.md` and API reference before use. Allowed methods: `search`, `product`, `quote`, `images`, `review`, `compare`, `capabilities`. Returns the original marketplace envelope inside `data`; inspect its `ok/status` too. Cart writes are excluded. A missing skill returns `skill_unavailable`; use web search instead. Preserve marketplace `ref` values; use `offer.import` to map product/quote fields and retain source files. Do not promote incomplete data to verified facts.
+Legacy read-only compatibility adapter. Normal shopping uses `ozon` and `aliexpress`
+MCP tools directly. This helper invokes the independently installed marketplace-mcp
+package, with optional `runtime_python` selecting its interpreter; it does not read
+another skill's implementation. Allowed methods remain search/product/quote/images/
+review/compare/capabilities. Cart writes are rejected. A missing runtime returns
+mcp_runtime_unavailable. Preserve the returned envelope/ref and save product/quote
+JSON for offer.import when needed. Do not promote incomplete data to verified facts.
 
 ### `offer.import`
 

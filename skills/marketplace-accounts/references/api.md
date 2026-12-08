@@ -1,42 +1,49 @@
-# Account API
+# Account MCP API
 
-All methods use the shared `{method, params}` JSON boundary. Results contain provider statuses, never site credentials. Both marketplaces are selected by default; `providers:["ozon"]` scopes an operation.
+Use the account tools on each requested server, `ozon` and `aliexpress`.
+No providers parameter is accepted. Each tool returns provider statuses, never site
+credentials. Each site's handoff ID must stay on the server that created it.
 
-| Method | Required parameters | Optional parameters | Meaning |
-|---|---|---|---|
-| `session.status` | None | `providers` | Saved metadata, no network verification |
-| `session.validate` | None | `providers` | Current signed-in state in owned Chromium |
-| `session.ensure` | None | `providers`, `profile` | Check/reuse owned login; explicit profile opts into legacy import |
-| `session.refresh` | None | `providers`, `profile` | Recheck owned login; explicit profile requests legacy reimport |
-| `session.login.start` | None | `providers`, `ttl_seconds` | Start/reuse a local human handoff; TTL 60–3600 seconds, default 1800 |
-| `session.login.status` | `handoff_id` | None | Handoff progress, no screenshot or credential values |
-| `session.login.finish` | `handoff_id` | None | Verify selected accounts and close after complete success |
-| `session.login.cancel` | `handoff_id` | None | Close the handoff, retaining saved state |
-| `session.forget` | `providers` | None | Forget explicitly selected local access; no server revocation |
+| Tool | Arguments | Meaning |
+|---|---|---|
+| `session_status` | none | Saved metadata; no live verification |
+| `session_validate` | none | Check actual signed-in state in owned Chromium |
+| `session_refresh` | optional `profile` | Recheck owned login; explicit profile imports an authorized desktop session |
+| `login_start` | optional `ttl_seconds` | Start/reuse this site's handoff, TTL 60–3600 seconds, default 1800 |
+| `login_status` | `handoff_id` | Progress without screenshots/credentials |
+| `login_finish` | `handoff_id` | Verify this account and close on success |
+| `login_cancel` | `handoff_id` | Close this handoff, retain saved state |
+| `session_forget` | none | Delete this site's local saved access only when requested |
 
-```json
-{"method":"session.login.start","params":{"providers":["ozon","aliexpress"]}}
-```
+Call login_start on sites needing connection, give each exact returned handoff_url
+to the user, and after completion call login_finish with the matching handoff_id.
+Two independent links can be open at once; a handoff holding one provider's profile
+does not hold the other provider's profile. An existing overlapping legacy combined
+handoff can cause login_handoff_busy; finish/cancel it before opening a separate one.
+Do not silently reassign that combined handoff to a single provider.
 
-The result includes a private `handoff_id`, `handoff_url` and expiry. The user signs in on that page. Then:
+If the user authorizes reuse of an already signed-in desktop profile, pass its
+explicit path to that server's session_refresh, then session_validate. Do not
+reimport a working account. A handoff holding the same profile must be completed
+or cancelled first. An ordinary marketplace tab's login and an owned profile's
+login are distinct; open the exact returned local link.
 
-```json
-{"method":"session.login.finish","params":{"handoff_id":"RETURNED_UUID"}}
-```
+session_status is metadata-only. In a live check authenticated=null means
+unverified. Preserve network, challenge and schema failures separately from
+login_required. A cancelled/expired handoff may leave the account connected;
+validate before resuming the shopping/orders task.
 
-If the user is already signed into Chromium and authorized session reuse, import the explicit source profile for the affected provider before asking them to log in again:
+Private metadata/handoffs remain under `${XDG_STATE_HOME:-~/.local/state}/marketplace-accounts/`.
+Provider snapshots preserve ozon-bom/session.json and aliexpress-bom/session.json
+for compatibility. Chromium profiles use private state, or
+`~/snap/chromium/common/marketplace-accounts/` for Snap Chromium.
+MARKETPLACE_BROWSER_ROOT overrides profile storage; MARKETPLACE_CHROMIUM_BINARY
+selects the browser. Directories are user-owned 0700 and JSON state is 0600.
 
-```json
-{"method":"session.refresh","params":{"providers":["aliexpress"],"profile":"/absolute/chromium/profile"}}
-{"method":"session.validate","params":{"providers":["aliexpress"]}}
-```
+Profiles retain cookies, localStorage and IndexedDB. Legacy credentials are seeded
+only on migration or explicit import. Missing session cookies are restored from
+the last synchronized snapshot because Chromium can discard them on shutdown.
+Cookies, passwords, phone numbers, SMS codes and tokens never enter reports/chat.
+Login frames/input events remain in memory and are not written to logs or screenshots.
 
-These are separate requests. The source profile is read, not controlled as a desktop browser. AliExpress checks a private candidate before replacing its snapshot. A successful import is followed by a fresh owned-profile check. If a login handoff is holding the profile, cancel that handoff first. The local handoff's profile is separate from the user's ordinary Chromium profile; its link must be opened exactly as returned, rather than opening the marketplace website directly.
-
-`session.status` is always metadata-only. `authenticated:null` in a live check means unverified, not anonymous. Preserve network/challenge/unknown-schema failures separately from `login_required`. A partial handoff remains available until cancelled, completed or expired. A cancelled/expired handoff may leave some providers connected; validate them before resuming.
-
-Private metadata and handoffs live under `${XDG_STATE_HOME:-~/.local/state}/marketplace-accounts/`. Provider snapshots retain legacy `ozon-bom/session.json` and `aliexpress-bom/session.json` paths for adapter compatibility. Chromium profiles use the private state root, or `~/snap/chromium/common/marketplace-accounts/` for system Snap Chromium. Existing Ozon profiles are adopted on first migration where possible. `MARKETPLACE_BROWSER_ROOT` overrides the profile root; `MARKETPLACE_CHROMIUM_BINARY` selects an executable. Directories must belong to this user with mode 0700; JSON state uses 0600.
-
-The profile retains persistent cookies and origin storage. Legacy cookies are seeded during initial migration or an explicit new import. Absent session cookies are restored from the last synchronized snapshot because Chromium can discard them on shutdown. Updated site-scoped cookies/localStorage/IndexedDB are saved automatically. The existing private state paths remain the default. Local state inside a skill is also permitted when convenient; use a private `.runtime/` or `.secrets/` directory, excluded from Git and installation payloads. Local credentials are never included in reports. The login page retains frames and input events in memory; it does not write them to logs or screenshots.
-
-For a missing driver, run the [shared setup helper](../../marketplace-shopping/assets/marketplace/vendors/ozon/scripts/setup_browser.py). No system network rules or browser windows are changed by this helper.
+For setup use the [shared access instructions](../../marketplace-shopping/references/access.md).

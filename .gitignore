@@ -6,6 +6,7 @@
 !/requirements.txt
 !/scripts/
 !/skills/
+!/mcp/
 !/.github/
 
 # Local sessions are allowed, including inside a skill, but never published.

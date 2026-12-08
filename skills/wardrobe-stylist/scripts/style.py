@@ -321,21 +321,14 @@ def marketplace_call(params):
     request = params["request"]
     if request.get("method") not in ("search", "product", "quote", "images", "review", "compare", "capabilities"):
         raise ValueError("This styling adapter only allows marketplace read/review operations")
-    candidates = []
-    if params.get("skill_path"):
-        candidates.append(Path(params["skill_path"]))
-    candidates.extend([SKILL.parent / "marketplace-shopping",
-                       Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))) / "skills" / "marketplace-shopping"])
-    script = next((p / "scripts/shop.py" for p in candidates if (p / "scripts/shop.py").is_file()), None)
-    if not script:
-        return {"status": "skill_unavailable", "skill": "marketplace-shopping", "fallback": "web_search"}
-    command = ([sys.executable, str(script), "capabilities"] if request.get("method") == "capabilities"
-               else [sys.executable, str(script), "call", "--request", "-"])
+    python = params.get('runtime_python') or sys.executable
+    command = [python, '-m', 'marketplace_mcp.cli', 'shopping']
+    command += ['capabilities'] if request.get('method') == 'capabilities' else ['call', '--request', '-']
     result = subprocess.run(command, input=json.dumps(request), text=True, capture_output=True, timeout=params.get("timeout_seconds", 300))
     try:
         return json.loads(result.stdout)
     except json.JSONDecodeError as e:
-        raise ValueError(f"Marketplace returned no JSON; process exit {result.returncode}") from e
+        return {'status': 'mcp_runtime_unavailable', 'fallback': 'web_search', 'exit_code': result.returncode}
 
 
 def dispatch(method, params):
